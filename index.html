@@ -65,9 +65,9 @@ h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
   <div class="card" id="outBox">
     <p style="margin:0 0 6px;"><b>✅ 签约完成！请按下面任意一种方式把回执发给房东：</b></p>
     <p id="outTip" style="font-size:14px;color:#334155;"></p>
-    <p id="wxTip" style="display:none;font-size:13px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;line-height:1.6;">⚠️ 你现在在微信里打开：微信不允许网页直接下载文件，点下载会提示跳转浏览器、跳过去也打不开。请用下面两种方式之一，**不用下载任何文件**。</p>
+    <p id="wxTip" style="display:none;font-size:13px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;line-height:1.6;">⚠️ 你现在在微信里打开：微信不允许网页直接下载文件。请直接长按下面的回执图片保存，或复制回执数据发回，**不需要下载任何文件**。</p>
     <img id="recImg" alt="签约回执">
-    <p class="copy-hint">① 长按上面图片 → 「保存图片」，再把图片通过微信发给房东；<br>② 或者点下面「复制回执数据」，到微信里粘贴发给房东。</p>
+    <p class="copy-hint">① 长按上面图片 → 「保存图片」，把图片发给房东（图片里已带签约数据，房东可直接导入）；<br>② 或者点下面「复制回执数据」发文字给房东。</p>
     <textarea id="recText" readonly></textarea>
     <div class="actions" style="margin-top:8px;">
       <button class="btn" onclick="copyRecText()">📋 复制回执数据</button>
@@ -294,19 +294,70 @@ function stamp() {
   return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
 }
 function b64e(s) { return btoa(encodeURIComponent(s).replace(/%([0-9A-F]{2})/g, function (m, p) { return String.fromCharCode('0x' + p); })); }
+function shrinkSig(dataUrl) {
+  try {
+    var img = new Image();
+    img.src = dataUrl;
+    var c = document.createElement('canvas'); c.width = 420; c.height = 180;
+    var x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 420, 180);
+    x.drawImage(img, 0, 0, 420, 180);
+    return c.toDataURL('image/jpeg', 0.72);
+  } catch (e) { return dataUrl; }
+}
+var _crcT = null;
+function crc32(arr) {
+  var c;
+  if (!_crcT) {
+    _crcT = [];
+    for (var n = 0; n < 256; n++) { c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; _crcT[n] = c >>> 0; }
+  }
+  var crc = 0xFFFFFFFF;
+  for (var i = 0; i < arr.length; i++) crc = _crcT[(crc ^ arr[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+/* 把回执数据写进 PNG 的 tEXt 块，房东导入这张图片即可（不用复制文字、不用下载） */
+function embedMeta(pngDataUrl, b64) {
+  try {
+    var bin = atob(pngDataUrl.split(',')[1]);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var kw = 'sign_data';
+    var tlen = kw.length + 1 + b64.length;
+    var chunk = new Uint8Array(12 + tlen);
+    var dv = new DataView(chunk.buffer);
+    dv.setUint32(0, tlen);
+    chunk[4] = 't'.charCodeAt(0); chunk[5] = 'E'.charCodeAt(0); chunk[6] = 'X'.charCodeAt(0); chunk[7] = 't'.charCodeAt(0);
+    var p = 8;
+    for (var j = 0; j < kw.length; j++) chunk[p++] = kw.charCodeAt(j);
+    chunk[p++] = 0;
+    for (var k = 0; k < b64.length; k++) chunk[p++] = b64.charCodeAt(k) & 0xFF;
+    dv.setUint32(8 + tlen, crc32(chunk.subarray(4, 8 + tlen)));
+    var iend = bytes.length - 12;
+    var out = new Uint8Array(bytes.length + chunk.length);
+    out.set(bytes.subarray(0, iend), 0);
+    out.set(chunk, iend);
+    out.set(bytes.subarray(iend), iend + chunk.length);
+    var s = '';
+    for (var m = 0; m < out.length; m += 8192) s += String.fromCharCode.apply(null, out.subarray(m, m + 8192));
+    return 'data:image/png;base64,' + btoa(s);
+  } catch (e) { return pngDataUrl; }
+}
 var D = null, sigOut = null;
 function isWeChat() { return /micromessenger/i.test(navigator.userAgent); }
 function done() {
   if (!strokes.length) { alert('请先手写签名'); return; }
   closeFs();
-  var sig = window.__sig || cv.toDataURL('image/png');
+  var sigFull = window.__sig || cv.toDataURL('image/png');
+  var sig = shrinkSig(sigFull);
   var out = { v: 1, recordId: D.rec.recordId, room: D.rec.room, tenant: D.rec.tenant, phone: D.rec.phone, cno: D.rec.cno, party: 'tenant', name: D.rec.tenant, img: sig, time: stamp() };
   sigOut = out;
-  var fname = '签约回执_' + out.room + '_' + out.tenant + '.pdf';
-  document.getElementById('outTip').innerHTML = '回执文件名：<b>' + esc(fname) + '</b>';
+  document.getElementById('outTip').innerHTML = '回执：<b>' + esc(out.room) + '_' + esc(out.tenant) + '</b>（长按下面的图片保存即可）';
   document.getElementById('wxTip').style.display = isWeChat() ? 'block' : 'none';
   document.getElementById('dlBtn').style.display = isWeChat() ? 'none' : '';
-  drawRecImg(out, sig, function (img) { document.getElementById('recImg').src = img; });
+  drawRecImg(out, sigFull, function (img) {
+    document.getElementById('recImg').src = embedMeta(img, b64e(JSON.stringify(out)));
+  });
   document.getElementById('recText').value = JSON.stringify(out);
   document.getElementById('outBox').style.display = 'block';
   var st = document.getElementById('padState');
