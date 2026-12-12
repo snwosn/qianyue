@@ -65,12 +65,13 @@ h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
   <div class="card" id="outBox">
     <p style="margin:0 0 6px;"><b>✅ 签约完成！请按下面任意一种方式把回执发给房东：</b></p>
     <p id="outTip" style="font-size:14px;color:#334155;"></p>
+    <p id="wxTip" style="display:none;font-size:13px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;line-height:1.6;">⚠️ 你现在在微信里打开：微信不允许网页直接下载文件，点下载会提示跳转浏览器、跳过去也打不开。请用下面两种方式之一，**不用下载任何文件**。</p>
     <img id="recImg" alt="签约回执">
     <p class="copy-hint">① 长按上面图片 → 「保存图片」，再把图片通过微信发给房东；<br>② 或者点下面「复制回执数据」，到微信里粘贴发给房东。</p>
     <textarea id="recText" readonly></textarea>
     <div class="actions" style="margin-top:8px;">
       <button class="btn" onclick="copyRecText()">📋 复制回执数据</button>
-      <button class="btn" onclick="downloadRec()">⬇ 下载回执PDF</button>
+      <button class="btn" id="dlBtn" onclick="downloadRec()">⬇ 下载回执PDF</button>
     </div>
   </div>
   <div id="noData" class="card" style="display:none;">
@@ -294,6 +295,7 @@ function stamp() {
 }
 function b64e(s) { return btoa(encodeURIComponent(s).replace(/%([0-9A-F]{2})/g, function (m, p) { return String.fromCharCode('0x' + p); })); }
 var D = null, sigOut = null;
+function isWeChat() { return /micromessenger/i.test(navigator.userAgent); }
 function done() {
   if (!strokes.length) { alert('请先手写签名'); return; }
   closeFs();
@@ -302,6 +304,8 @@ function done() {
   sigOut = out;
   var fname = '签约回执_' + out.room + '_' + out.tenant + '.pdf';
   document.getElementById('outTip').innerHTML = '回执文件名：<b>' + esc(fname) + '</b>';
+  document.getElementById('wxTip').style.display = isWeChat() ? 'block' : 'none';
+  document.getElementById('dlBtn').style.display = isWeChat() ? 'none' : '';
   drawRecImg(out, sig, function (img) { document.getElementById('recImg').src = img; });
   document.getElementById('recText').value = JSON.stringify(out);
   document.getElementById('outBox').style.display = 'block';
@@ -353,13 +357,20 @@ function drawRecImg(o, sig, cb) {
 function copyRecText() {
   var ta = document.getElementById('recText');
   ta.focus(); ta.select();
+  var done2 = function () { alert('已复制！去微信粘贴发给房东即可。'); };
+  var fail = function () { alert('复制失败：请长按上方文字框手动选择复制。'); };
   var ok = false;
   try { ok = document.execCommand('copy'); } catch (e) {}
-  if (ok) { alert('已复制！去微信粘贴发给房东即可。'); }
-  else { alert('复制失败：请长按上方文字框手动选择复制。'); }
+  if (ok) { done2(); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(done2, fail);
+    return;
+  }
+  fail();
 }
 function downloadRec() {
   if (!sigOut) { alert('请先完成签约'); return; }
+  if (isWeChat()) { alert('微信里不能直接下载文件（微信的限制）。请长按上面的回执图片保存，或点「复制回执数据」发给房东。'); return; }
   var fname = '签约回执_' + sigOut.room + '_' + sigOut.tenant + '.pdf';
   var pdf = null;
   if (window.jspdf) { pdf = makePdf(sigOut, sigOut.img); }
