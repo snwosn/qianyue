@@ -88,7 +88,7 @@ h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
     <p>请让房东在「租房管理」软件里点 <b>「📤 发给租户签」→「📷 发签约二维码」</b>，把二维码图片发给你，<b>长按图片 → 识别图中二维码</b> 即可打开完整合同。</p>
   </div>
 </div>
-<div class="foot-tip" style="margin:10px 0 2px;">签约页 v1.1.5</div>
+<div class="foot-tip" style="margin:10px 0 2px;">签约页 v1.1.6</div>
 <div id="signFs">
   <div class="fs-head"><span class="t">手写签名</span><button class="fs-x" onclick="closeFs()">✕</button></div>
   <div class="fs-wrap">
@@ -488,9 +488,11 @@ function packReceiptQR(out, bitsB64) {
   try {
     var fields = { v: 'R1', i: out.recordId, r: out.room, t: out.tenant, p: out.phone, c: out.cno, y: 'tenant', n: out.tenant, m: out.time };
     var fj = new TextEncoder().encode(JSON.stringify(fields));
+    // bitsB64 为 deflate 后的位图 → 先解压回 400×180 原始位图再拼进包体（否则房东端会把压缩数据当像素画 = 乱码）
     var bin = atob(bitsB64.replace(/-/g, '+').replace(/_/g, '/'));
-    var bb = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) bb[i] = bin.charCodeAt(i);
+    var comp = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) comp[i] = bin.charCodeAt(i);
+    var bb = pako.inflate(comp);
     var raw = new Uint8Array(fj.length + 1 + bb.length);
     raw.set(fj); raw[fj.length] = 0; raw.set(bb, fj.length + 1);
     return 'R1!' + b64urlBytes(pako.deflate(raw));
