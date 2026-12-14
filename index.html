@@ -2,13 +2,16 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 <title>房屋租赁合同 · 线上签约</title>
 <style>
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; padding: 0; background: #eef1f6; }
+html, body { margin: 0; padding: 0; background: #eef1f6; -webkit-text-size-adjust: 100%; }
 body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2430; }
-#page { max-width: 720px; margin: 0 auto; padding: 14px 12px 60px; }
+#page { max-width: 720px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(60px + env(safe-area-inset-bottom, 0px)); }
 .card { background: #fff; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 4px rgba(0,0,0,.06); margin-bottom: 12px; }
 h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
 .sub { text-align: center; color: #7a8296; font-size: 13px; margin: 0 0 6px; }
@@ -94,21 +97,51 @@ h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
 <script id="mainScript">
 'use strict';
 /* ================= 链接数据解码 ================= */
-function b64urlDecode(s) {
+function b64urlToBytes(s) {
   var t = s.replace(/-/g, '+').replace(/_/g, '/');
   while (t.length % 4) t += '=';
   var bin = atob(t);
   var bytes = new Uint8Array(bin.length);
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function binToText(bytes) {
   var out = '', chunk = 8192;
-  for (var i2 = 0; i2 < bytes.length; i2 += chunk) {
-    out += String.fromCharCode.apply(null, bytes.subarray(i2, i2 + chunk));
+  for (var i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   }
   return decodeURIComponent(escape(out));
 }
+function b64urlDecode(s) {
+  return binToText(b64urlToBytes(s));
+}
+var REC_EXPAND = { i: 'recordId', r: 'room', t: 'tenant', p: 'phone', c: 'cno', s: 'startDate', e: 'endDate', m: 'term', k: 'rent', d: 'deposit', y: 'payType', a: 'address', q: 'area', n: 'residents', g: 'tenantGender', x: 'idType', z: 'idCard', o: 'contractExtra', l: 'rentType' };
+var SET_EXPAND = { n: 'landlordName', i: 'landlordId', p: 'landlordPhone', a: 'landlordAddr', v: 'advanceDays', f: 'penaltyPct', r: 'refundDays', m: 'mgmtFeeBy', x: 'noticeDays', b: 'breachMonths' };
+function expandRec(o) {
+  var out = {};
+  for (var k in REC_EXPAND) out[REC_EXPAND[k]] = (o && o[k] !== undefined && o[k] !== null) ? o[k] : '';
+  return out;
+}
+function expandSet(o) {
+  var out = { landlordName: '', landlordId: '', landlordPhone: '', landlordAddr: '', advanceDays: 7, penaltyPct: 0.1, refundDays: 15, mgmtFeeBy: '甲方', noticeDays: 30, breachMonths: 1 };
+  for (var k in SET_EXPAND) {
+    if (o && o[k] !== undefined && o[k] !== null) out[SET_EXPAND[k]] = o[k];
+  }
+  return out;
+}
+// 支持两种格式：'3!' 开头的短链接（pako 压缩+短键）与旧版 v2 全键 base64
 function decodePayload(s) {
-  try { var j = JSON.parse(b64urlDecode(s)); return (j && j.v === 2 && j.rec && j.set) ? j : null; }
-  catch (e) { return null; }
+  var raw = String(s || '');
+  try {
+    if (raw.slice(0, 2) === '3!') {
+      if (typeof pako === 'undefined') return null;
+      var j = JSON.parse(binToText(pako.inflateRaw(b64urlToBytes(raw.slice(2)))));
+      if (j && j.v === 3 && j.rec) return { v: 3, rec: expandRec(j.rec), set: expandSet(j.set) };
+      return null;
+    }
+    var j2 = JSON.parse(b64urlDecode(raw));
+    return (j2 && j2.v === 2 && j2.rec && j2.set) ? j2 : null;
+  } catch (e) { return null; }
 }
 /* ================= 合同工具（与房东端一致） ================= */
 function esc(s) {
@@ -499,8 +532,14 @@ function downloadRec() {
   var pdf = null;
   if (window.jspdf) { pdf = makePdf(sigOut, sigOut.img); }
   var blob = null;
-  if (pdf) { blob = new Blob([pdf, '\n% SIGN_DATA: ' + b64e(JSON.stringify(sigOut)) + '\n']); }
+  if (pdf) { blob = new Blob([pdf, '\n% SIGN_DATA: ' + b64e(JSON.stringify(sigOut)) + '\n'], { type: 'application/pdf' }); }
   else { blob = new Blob([JSON.stringify(sigOut)], { type: 'application/json' }); fname = '签约回执_' + sigOut.room + '_' + sigOut.tenant + '.json'; alert('当前环境不支持生成 PDF，已改为下载回执数据文件。'); }
+  if (navigator.share && navigator.canShare) {
+    try {
+      var f = new File([blob], fname, { type: blob.type || 'application/pdf' });
+      if (navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: fname }).catch(function () {}); return; }
+    } catch (e) {}
+  }
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
@@ -530,19 +569,29 @@ function makePdf(o, sig) {
 }
 /* ================= 初始化 ================= */
 (function () {
-  var h = location.hash || '';
-  var payload = h.charAt(0) === '#' ? decodePayload(h.slice(1)) : null;
-  if (!payload) {
-    document.getElementById('dataCard').style.display = 'none';
-    document.getElementById('signCard').style.display = 'none';
-    document.getElementById('noData').style.display = 'block';
-    return;
+  function tryRender() {
+    var h = location.hash || '';
+    var raw = h.charAt(0) === '#' ? h.slice(1) : '';
+    var payload = decodePayload(raw);
+    // '3!' 短链接在 pako 库尚未加载完成时会失败——等 window load 后重试一次
+    if (!payload && raw.slice(0, 2) === '3!' && typeof pako === 'undefined' && !window.__signRetried) {
+      window.__signRetried = true;
+      window.addEventListener('load', tryRender);
+      return;
+    }
+    if (!payload) {
+      document.getElementById('dataCard').style.display = 'none';
+      document.getElementById('signCard').style.display = 'none';
+      document.getElementById('noData').style.display = 'block';
+      return;
+    }
+    D = payload;
+    document.getElementById('contract').innerHTML = buildContractHTML(payload);
+    document.getElementById('guide').textContent = payload.rec.tenant + '　　' + payload.rec.tenant + '　　' + payload.rec.tenant;
+    size();
+    window.addEventListener('resize', function () { if (document.getElementById('signFs').className.indexOf('open') >= 0) size(); redraw(); });
   }
-  D = payload;
-  document.getElementById('contract').innerHTML = buildContractHTML(payload);
-  document.getElementById('guide').textContent = payload.rec.tenant + '　　' + payload.rec.tenant + '　　' + payload.rec.tenant;
-  size();
-  window.addEventListener('resize', function () { if (document.getElementById('signFs').className.indexOf('open') >= 0) size(); redraw(); });
+  tryRender();
 })();
 </script>
 <script id="jspdfLib">
