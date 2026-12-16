@@ -132,7 +132,7 @@ function expandRec(o) {
   return out;
 }
 function expandSet(o) {
-  var out = { landlordName: '', landlordId: '', landlordPhone: '', landlordAddr: '', advanceDays: 7, penaltyPct: 0.1, refundDays: 15, mgmtFeeBy: '甲方', noticeDays: 30, breachMonths: 1, cloudUrl: '' };
+  var out = { landlordName: '', landlordId: '', landlordPhone: '', landlordAddr: '上海市', advanceDays: 7, penaltyPct: 0.1, refundDays: 15, mgmtFeeBy: '甲方', noticeDays: 30, breachMonths: 1, cloudUrl: '' };
   for (var k in SET_EXPAND) {
     if (o && o[k] !== undefined && o[k] !== null) out[SET_EXPAND[k]] = o[k];
   }
