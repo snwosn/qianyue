@@ -68,6 +68,7 @@ h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
   <div class="card" id="outBox">
     <p style="margin:0 0 6px;"><b>✅ 签约完成！请把回执发给房东：</b></p>
     <p id="outTip" style="font-size:14px;color:#334155;"></p>
+    <p id="cloudState" style="display:none;font-size:13px;color:#0f766e;margin:4px 0;"></p>
     <p id="wxTip" style="display:none;font-size:13px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;line-height:1.6;">⚠️ 你现在在微信里打开：<b>长按下面的回执二维码保存图片</b>，然后在微信里把图片发给房东即可（微信压缩、截图都不影响识别）。</p>
     <div id="qrWrap" style="display:none;margin-top:10px;text-align:center;">
       <p style="font-size:14px;font-weight:700;margin:0 0 6px;">📷 推荐：长按保存下面的回执二维码，发给房东</p>
@@ -88,7 +89,7 @@ h1 { font-size: 19px; margin: 0 0 4px; text-align: center; }
     <p>请让房东在「租房管理」软件里点 <b>「📤 发给租户签」→「📷 发签约二维码」</b>，把二维码图片发给你，<b>长按图片 → 识别图中二维码</b> 即可打开完整合同。</p>
   </div>
 </div>
-<div class="foot-tip" style="margin:10px 0 2px;">签约页 v1.1.6</div>
+<div class="foot-tip" style="margin:10px 0 2px;">签约页 v1.1.7</div>
 <div id="signFs">
   <div class="fs-head"><span class="t">手写签名</span><button class="fs-x" onclick="closeFs()">✕</button></div>
   <div class="fs-wrap">
@@ -123,14 +124,15 @@ function b64urlDecode(s) {
   return binToText(b64urlToBytes(s));
 }
 var REC_EXPAND = { i: 'recordId', r: 'room', t: 'tenant', p: 'phone', c: 'cno', s: 'startDate', e: 'endDate', m: 'term', k: 'rent', d: 'deposit', y: 'payType', a: 'address', q: 'area', n: 'residents', g: 'tenantGender', x: 'idType', z: 'idCard', o: 'contractExtra', l: 'rentType' };
-var SET_EXPAND = { n: 'landlordName', i: 'landlordId', p: 'landlordPhone', a: 'landlordAddr', v: 'advanceDays', f: 'penaltyPct', r: 'refundDays', m: 'mgmtFeeBy', x: 'noticeDays', b: 'breachMonths' };
+var SET_EXPAND = { n: 'landlordName', i: 'landlordId', p: 'landlordPhone', a: 'landlordAddr', v: 'advanceDays', f: 'penaltyPct', r: 'refundDays', m: 'mgmtFeeBy', x: 'noticeDays', b: 'breachMonths', u: 'cloudUrl' };
 function expandRec(o) {
   var out = {};
   for (var k in REC_EXPAND) out[REC_EXPAND[k]] = (o && o[k] !== undefined && o[k] !== null) ? o[k] : '';
+  if (!out.cno) out.cno = 'HZ-' + String(out.startDate || '00000000').replace(/-/g, '') + '-' + String(out.recordId || '').slice(-4).toUpperCase();
   return out;
 }
 function expandSet(o) {
-  var out = { landlordName: '', landlordId: '', landlordPhone: '', landlordAddr: '', advanceDays: 7, penaltyPct: 0.1, refundDays: 15, mgmtFeeBy: '甲方', noticeDays: 30, breachMonths: 1 };
+  var out = { landlordName: '', landlordId: '', landlordPhone: '', landlordAddr: '', advanceDays: 7, penaltyPct: 0.1, refundDays: 15, mgmtFeeBy: '甲方', noticeDays: 30, breachMonths: 1, cloudUrl: '' };
   for (var k in SET_EXPAND) {
     if (o && o[k] !== undefined && o[k] !== null) out[SET_EXPAND[k]] = o[k];
   }
@@ -333,6 +335,61 @@ function stamp() {
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
 }
+/* ---- 合同全文哈希（sha256，纯 JS 实现，与房东端完全一致） ---- */
+function sha256Hex(msg) {
+  function rr(v, n) { return (v >>> n) | (v << (32 - n)); }
+  var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  var bytes = unescape(encodeURIComponent(String(msg))).split('').map(function (c) { return c.charCodeAt(0) & 255; });
+  var len = bytes.length;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  var hi = Math.floor(len / 0x20000000), lo = (len << 3) >>> 0;
+  bytes.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255, (lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255);
+  var w = new Array(64);
+  for (var off = 0; off < bytes.length; off += 64) {
+    for (var i = 0; i < 16; i++) w[i] = (bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3];
+    for (var t = 16; t < 64; t++) {
+      var s0 = rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+      var s1 = rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+    }
+    var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (var t2 = 0; t2 < 64; t2++) {
+      var S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25), ch = (e & f) ^ (~e & g), t1 = (hh + S1 + ch + K[t2] + w[t2]) | 0;
+      var S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22), maj = (a & b) ^ (a & c) ^ (b & c), t2v = (S0 + maj) | 0;
+      hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2v) | 0;
+    }
+    h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
+    h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + hh) | 0;
+  }
+  return h.map(function (x) { var s = (x >>> 0).toString(16); return '00000000'.slice(s.length) + s; }).join('');
+}
+/* 合同全文规范文本（与房东端同一份字段与顺序） */
+function contractHashText(rec, set) {
+  function T(v) { return (v === null || v === undefined) ? '' : String(v).trim(); }
+  var cyc = Math.max(1, (+(typeof payCycle === 'function' ? payCycle(rec.payType) : 1)) || 1);
+  var rent = +rec.rent || 0, dep = +rec.deposit || 0, term = +rec.term || 0;
+  var id = T(rec.recordId || rec.id);
+  var cno = 'HZ-' + T(rec.startDate || '00000000').replace(/-/g, '') + '-' + id.slice(-4).toUpperCase();
+  return ['房屋租赁合同', '合同编号:' + cno,
+    '甲方:' + T(set.landlordName) + '|' + T(set.landlordId) + '|' + T(set.landlordAddr) + '|' + T(set.landlordPhone),
+    '乙方:' + T(rec.tenant) + '|' + T(rec.tenantGender) + '|' + T(rec.idType) + '|' + T(rec.idCard) + '|' + T(rec.address) + '|' + T(rec.phone),
+    '房屋:' + T(rec.address) + '|' + T(rec.room) + '|' + T(rec.area) + '|' + T(rec.residents),
+    '租期:' + term + '|' + T(rec.startDate) + '|' + T(rec.endDate) + '|' + T(set.noticeDays),
+    '租金:' + rent + '|' + rmbUpper(rent) + '|' + (rent * term) + '|' + T(rec.payType) + '|' + cyc + '|' + (rent * cyc),
+    '押金:' + dep + '|' + rmbUpper(dep) + '|' + T(set.advanceDays) + '|' + T(set.penaltyPct) + '|' + T(set.refundDays),
+    '费用:物业费' + T(set.mgmtFeeBy),
+    '违约:' + T(set.noticeDays) + '|' + T(set.breachMonths),
+    '其他约定:' + (T(rec.contractExtra) || '无。')].join('\n');
+}
 function b64e(s) { return btoa(encodeURIComponent(s).replace(/%([0-9A-F]{2})/g, function (m, p) { return String.fromCharCode('0x' + p); })); }
 function shrinkSig(dataUrl, cb) {
   var img = new Image();
@@ -486,7 +543,7 @@ function b64urlBytes(bytes) {
 /* 回执二维码内容：'R1!' + base64url(zlib(字段JSON + 0x00 + 签名位图)) */
 function packReceiptQR(out, bitsB64) {
   try {
-    var fields = { v: 'R1', i: out.recordId, r: out.room, t: out.tenant, p: out.phone, c: out.cno, y: 'tenant', n: out.tenant, m: out.time };
+    var fields = { v: 'R1', i: out.recordId, r: out.room, t: out.tenant, p: out.phone, c: out.cno, y: 'tenant', n: out.tenant, m: out.time, h: out.hash || '' };
     var fj = new TextEncoder().encode(JSON.stringify(fields));
     // bitsB64 为 deflate 后的位图 → 先解压回 400×180 原始位图再拼进包体（否则房东端会把压缩数据当像素画 = 乱码）
     var bin = atob(bitsB64.replace(/-/g, '+').replace(/_/g, '/'));
@@ -526,14 +583,33 @@ function renderQR(text) {
 }
 var D = null, sigOut = null;
 function isWeChat() { return /micromessenger/i.test(navigator.userAgent); }
+/* 签名照片上传到存档服务器（房东在设置里填了「签约存档服务器地址」才会启用） */
+function cloudUploadSign(out) {
+  var u = String((D.set && D.set.cloudUrl) || '').trim().replace(/\/+$/, '');
+  var el = document.getElementById('cloudState');
+  if (!u || typeof fetch !== 'function') return;
+  try {
+    if (el) { el.style.display = 'block'; el.textContent = '☁️ 正在把签名上传存档…'; }
+    fetch(u + '/api/signatures', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recordId: out.recordId, room: out.room, tenant: out.tenant, phone: out.phone, cno: out.cno, time: out.time, hash: out.hash || '', img: out.img })
+    }).then(function (res) {
+      if (el) el.textContent = res.ok ? '✅ 签名已上传存档（房东后台可查）' : '⚠️ 签名上传失败（请把回执发给房东）';
+    }).catch(function () {
+      if (el) el.textContent = '⚠️ 签名上传失败（请把回执发给房东）';
+    });
+  } catch (e) {}
+}
 function done() {
   if (!strokes.length) { alert('请先手写签名'); return; }
   closeFs();
   var sigFull = window.__sig || cv.toDataURL('image/png');
   shrinkSig(sigFull, function (sig) {
     var out = { v: 1, recordId: D.rec.recordId, room: D.rec.room, tenant: D.rec.tenant, phone: D.rec.phone, cno: D.rec.cno, party: 'tenant', name: D.rec.tenant, img: sig, time: stamp() };
+    try { out.hash = sha256Hex(contractHashText(D.rec, D.set)); } catch (e) { out.hash = ''; }
     sigOut = out;
-    document.getElementById('outTip').innerHTML = '回执：<b>' + esc(out.room) + '_' + esc(out.tenant) + '</b>　签署时间：' + esc(out.time);
+    document.getElementById('outTip').innerHTML = '回执：<b>' + esc(out.room) + '_' + esc(out.tenant) + '</b>　签署时间：' + esc(out.time) + (out.hash ? '<br>🔐 合同哈希：sha256:' + esc(out.hash.slice(0, 16)) + '…' : '');
     document.getElementById('wxTip').style.display = isWeChat() ? 'block' : 'none';
     document.getElementById('dlBtn').style.display = isWeChat() ? 'none' : '';
     sigBilevelAndBits(sigFull, 400, 180, function (bw, bitsB64) {
@@ -545,10 +621,11 @@ function done() {
       document.getElementById('qrWrap').style.display = qrOk ? 'block' : 'none';
       document.getElementById('qrFail').style.display = qrOk ? 'none' : 'block';
       document.getElementById('recText').value = bw
-        ? JSON.stringify({ v: 1, i: out.recordId, r: out.room, t: out.tenant, p: out.phone, c: out.cno, y: 'tenant', n: out.tenant, m: out.time, g: bw })
+        ? JSON.stringify({ v: 1, i: out.recordId, r: out.room, t: out.tenant, p: out.phone, c: out.cno, y: 'tenant', n: out.tenant, m: out.time, g: bw, h: out.hash || '' })
         : JSON.stringify(out);
     });
     document.getElementById('outBox').style.display = 'block';
+    cloudUploadSign(out);
     var st = document.getElementById('padState');
     st.className = 'pad-entry done';
     st.innerHTML = '<span class="big">✅</span><span class="ok-tag">已签名</span> · 点此可重新签';
